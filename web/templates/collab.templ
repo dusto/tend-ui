@@ -1,0 +1,229 @@
+package templates
+
+import (
+	"github.com/dusto/tend-ui/internal/collab"
+	"github.com/dusto/tend-ui/internal/markdown"
+)
+
+// CollabPage renders the collaborative ADR preview page reusing Base and
+// ConnIndicator from the shared desktop shell.
+templ CollabPage(tokenBase string, connected bool, docs []collab.Document, selected *collab.Document, selectedURI, sseConnect string) {
+	@Base("tend-ui · collab preview", tokenBase) {
+		<header class="titlebar">
+			<span class="glyph">t</span>
+			<span class="brand"><b>tend</b><span class="dim">-ui</span></span>
+			<span class="mono sub">collab preview</span>
+			<a class="collab-nav mono" href="./">sessions</a>
+			@ConnIndicator(connected)
+		</header>
+		<div class="collab-split" hx-ext="sse" sse-connect={ sseConnect }>
+			<aside class="rail">
+				@CollabRail(docs, selectedURI, false)
+			</aside>
+			<main class="body collab-main">
+				<div id="collab-doc" class="collab-scroll" sse-swap="collab" hx-swap="innerHTML">
+					if selected != nil {
+						@CollabDoc(*selected)
+					} else {
+						<div class="collab-empty dim">
+							<p>Waiting for a collaborative Markdown document…</p>
+							<p class="mono">Open a document in Neovim with <span class="collab-code">:TendCollab</span> or attach one below.</p>
+							@CollabWatchForm("collab-watch-empty")
+						</div>
+					}
+				</div>
+			</main>
+		</div>
+	}
+}
+
+// CollabWatchForm renders a compact attach form posting to POST /<token>/collab/watch.
+templ CollabWatchForm(extraClass string) {
+	<form class={ "collab-watch-form", extraClass } method="post" action="collab/watch" hx-post="collab/watch" hx-target="#collab-doc" hx-swap="innerHTML">
+		<input class="collab-watch-input mono" type="text" name="uri" placeholder="/path/to/adr.md or file://…" required aria-label="Document path or file URI"/>
+		<input class="collab-watch-input mono" type="text" name="stream" placeholder="doc:… (optional)" aria-label="Optional doc stream ID"/>
+		<button class="btn collab-watch-btn" type="submit">Watch document</button>
+	</form>
+}
+
+// CollabRail renders the left-hand list of tracked collaborative documents plus
+// the attach form. When oob is true it carries hx-swap-oob for live SSE updates.
+templ CollabRail(docs []collab.Document, selectedURI string, oob bool) {
+	<div
+		id="collab-rail"
+		class="rail-inner"
+		sse-swap="collab-rail"
+		hx-swap="outerHTML"
+		if oob {
+			hx-swap-oob="outerHTML:#collab-rail"
+		}
+	>
+		<div class="rail-head">
+			<span>Documents</span>
+			<span class="rail-count mono">{ itoa(len(docs)) }</span>
+		</div>
+		@CollabWatchForm("collab-watch-rail")
+		if len(docs) == 0 {
+			<div class="rail-empty dim">No collaborative documents open.</div>
+		} else {
+			for _, d := range docs {
+				<a class={ "sess", "collab-doc-link", templ.KV("active", d.URI == selectedURI) } href={ templ.SafeURL(collabDocPageURL(d.URI)) }>
+					<div class="sess-top">
+						<span class="sess-name">{ d.DisplayName() }</span>
+						<span class={ "pill", collabApplyModeClass(d.ApplyMode) }>{ collabApplyModeLabel(d.ApplyMode) }</span>
+					</div>
+					<div class="sess-meta mono">
+						<span>{ itoa(len(d.Sections)) } sec</span>
+						<span>·</span>
+						<span>{ itoa(len(d.PendingProposals())) } pending</span>
+						<span>·</span>
+						<span>{ itoa(len(d.Comments)) } comments</span>
+					</div>
+				</a>
+			}
+		}
+	</div>
+}
+
+// CollabDoc renders one collaborative document: header metadata, active section
+// status badges, sanitized Markdown ADR preview, pending proposal diff cards,
+// collapsed resolved proposals, and review comments.
+templ CollabDoc(doc collab.Document) {
+	<article class="collab-doc" data-doc={ doc.URI }>
+		<header class="collab-header">
+			<div class="collab-title-row">
+				<h1 class="collab-title">{ doc.DisplayName() }</h1>
+				<span class={ "pill", collabApplyModeClass(doc.ApplyMode) }>{ collabApplyModeLabel(doc.ApplyMode) }</span>
+				<span class="pill pill-idle">read-only</span>
+			</div>
+			<div class="collab-meta mono">
+				<span>{ doc.URI }</span>
+				if doc.StreamID != "" {
+					<span class="sep">·</span>
+					<span>{ string(doc.StreamID) }</span>
+				}
+			</div>
+		</header>
+		if len(doc.Sections) > 0 {
+			<section class="collab-panel" aria-label="Active sections">
+				<h2 class="collab-panel-title">Sections <span class="mono dim">({ itoa(len(doc.Sections)) })</span></h2>
+				<div class="collab-sections">
+					for _, sec := range doc.Sections {
+						<div class="collab-section-row" data-section-id={ sec.SectionID } data-state={ sec.State }>
+							<div class="collab-section-head">
+								<span class="collab-section-name">{ collabSectionLabel(sec) }</span>
+								<span class="collab-section-id mono dim">{ sec.SectionID }</span>
+								if sec.OwnerSessionID != "" {
+									<span class="collab-owner mono">{ string(sec.OwnerSessionID) }</span>
+								}
+								if sec.LastAuthorSessionID != "" && sec.LastAuthorSessionID != sec.OwnerSessionID {
+									<span class="collab-last-author mono dim">last: { string(sec.LastAuthorSessionID) }</span>
+								}
+								if sec.State != "" {
+									<span class={ "pill", collabStateClass(sec.State) }><span class="pill-dot"></span>{ sec.State }</span>
+								}
+							</div>
+							if sec.StatusMessage != "" {
+								<div class="collab-section-msg dim">{ sec.StatusMessage }</div>
+							}
+						</div>
+					}
+				</div>
+			</section>
+		}
+		<section class="collab-panel collab-preview-panel" aria-label="Rendered document">
+			<h2 class="collab-panel-title">Markdown Preview</h2>
+			if doc.Truncated {
+				<div class="collab-empty-inline collab-truncated">Content truncated by daemon event size cap; awaiting live buffer refresh.</div>
+			} else if rendered := markdown.ToSafeHTML(doc.Markdown); rendered != "" {
+				<div class="tl-body md collab-md">
+					@templ.Raw(rendered)
+				</div>
+			} else {
+				<div class="collab-empty-inline dim">Waiting for Markdown content…</div>
+			}
+		</section>
+		if pending := doc.PendingProposals(); len(pending) > 0 {
+			<section class="collab-panel" aria-label="Pending proposals">
+				<h2 class="collab-panel-title">Pending Proposals <span class="mono dim">({ itoa(len(pending)) })</span></h2>
+				for _, p := range pending {
+					<div class="collab-proposal" data-proposal-id={ p.ProposalID } data-status={ p.Status }>
+						<div class="collab-proposal-head">
+							<span class="collab-proposal-id mono">{ p.ProposalID }</span>
+							if p.SectionID != "" {
+								<span class="collab-proposal-sec mono dim">{ p.SectionID }</span>
+							}
+							if p.SessionID != "" {
+								<span class="collab-owner mono">{ string(p.SessionID) }</span>
+							}
+							<span class="pill collab-state-staged">{ p.Status }</span>
+						</div>
+						if p.Summary != "" {
+							<div class="collab-proposal-summary">{ p.Summary }</div>
+						}
+						if p.Diff != "" {
+							<div class="art-diff mono">
+								for _, line := range diffLines(p.Diff) {
+									<div class={ diffLineClass(line) }>{ line }</div>
+								}
+							</div>
+						} else if p.NewText != "" {
+							<pre class="art-code mono">{ p.NewText }</pre>
+						}
+					</div>
+				}
+			</section>
+		}
+		if resolved := doc.ResolvedProposals(); len(resolved) > 0 {
+			<details class="collab-panel collab-resolved">
+				<summary class="collab-panel-title">Resolved Proposals <span class="mono dim">({ itoa(len(resolved)) })</span></summary>
+				for _, p := range resolved {
+					<div class="collab-proposal resolved" data-proposal-id={ p.ProposalID } data-status={ p.Status }>
+						<div class="collab-proposal-head">
+							<span class="collab-proposal-id mono">{ p.ProposalID }</span>
+							if p.SectionID != "" {
+								<span class="collab-proposal-sec mono dim">{ p.SectionID }</span>
+							}
+							<span class={ "pill", collabResolvedStatusClass(p.Status) }>{ p.Status }</span>
+						</div>
+						if p.Summary != "" {
+							<div class="collab-proposal-summary">{ p.Summary }</div>
+						}
+						if p.Feedback != "" {
+							<div class="collab-proposal-feedback dim">Feedback: { p.Feedback }</div>
+						}
+					</div>
+				}
+			</details>
+		}
+		if len(doc.Comments) > 0 {
+			<section class="collab-panel" aria-label="Review comments">
+				<h2 class="collab-panel-title">Comments <span class="mono dim">({ itoa(len(doc.Comments)) })</span></h2>
+				<div class="collab-comments">
+					for _, c := range doc.Comments {
+						<div class={ "collab-comment", collabSeverityClass(c.Severity) } data-comment-id={ c.CommentID }>
+							<div class="collab-comment-head">
+								<span class={ "pill", collabSeverityClass(c.Severity) }>{ collabSeverityLabel(c.Severity) }</span>
+								if c.SectionID != "" {
+									<span class="mono dim">{ c.SectionID }</span>
+								}
+								if c.SessionID != "" {
+									<span class="collab-owner mono">{ string(c.SessionID) }</span>
+								}
+								<span class="mono dim collab-comment-id">{ c.CommentID }</span>
+							</div>
+							<div class="collab-comment-body">{ c.Body }</div>
+						</div>
+					}
+				</div>
+			</section>
+		}
+	</article>
+}
+
+// CollabClosed renders the notice shown when a tracked document is closed.
+templ CollabClosed(uri string) {
+	<div class="collab-empty dim">
+		<p>Collaborative document closed: <span class="mono">{ uri }</span></p>
+	</div>
+}

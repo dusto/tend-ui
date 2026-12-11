@@ -2,7 +2,7 @@
 // webview loads. It binds 127.0.0.1 on a random port and gates every route with
 // an unguessable per-run token in the URL path, so nothing else on the machine
 // can reach it. The tend daemon stays a pure protocol daemon; all HTTP lives
-// here (see the tend repo's ADR 0005). Later beads add the daemon client, the
+// here (see G-0006 R2). Later beads add the daemon client, the
 // SSE event stream, and the session surfaces; this is the shell.
 package ui
 

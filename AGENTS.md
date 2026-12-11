@@ -12,7 +12,24 @@ CLI over the same socket, not served by `tendd`. It renders richer content than 
 terminal can: a live session timeline, tool calls, diffs, artifacts, markdown, and
 sandboxed previews. It is **mostly Go**: a `webview_go` window + an in-process loopback
 HTTP server that adapts daemon JSON-RPC to HTML. The architecture + stack decision is
-recorded in **ADR 0005** in the tend repo (`docs/adr/0005-tend-ui-webview-client.md`).
+recorded in global ADR **G-0006** (`../tend-planning/adr/global/G-0006-tend-ui-webview-client.md`).
+
+## Architecture, ADRs & Specs
+
+This repo follows the shared rules in
+`../tend-planning/agents/shared-rules.md`. Read them first; they are not repeated
+here. Keep `../tend-planning` on `main` (ADRs are append-only); read cross-repo
+contracts at the tag in `.architecture-version`.
+
+| What | Where |
+|------|-------|
+| This repo's ADRs (prefix `U`) | `../tend-planning/adr/tend-ui/`: cite `U-NNNN Rn` |
+| Global ADRs | `../tend-planning/adr/global/`: cite `G-NNNN Rn` |
+| New ADRs | PR in `tend-planning`, **never** in this repo (G-0001 R1) |
+| Living specs | `openspec/specs/` |
+| In-flight changes | `openspec/changes/` |
+| Contracts this repo implements | `design/contracts/daemon-jsonrpc.md` (**consumer**) at `.architecture-version` |
+| Work tracking (beads) | `BEADS_DIR=../tend-planning/.beads bd ...` (label `repo:tend-ui`) |
 
 ## Dev commands
 
@@ -47,9 +64,10 @@ gofmt -l . | grep -v '^third_party/'           # output must be empty
 golangci-lint run                              # 0 issues
 go generate ./... && git diff --exit-code web/ # no templ drift
 npm test                                       # JS tests pass
+../tend-planning/scripts/check-adr-refs.sh .   # no local ADRs; valid citations
 ```
 
-## Tech choices (ADR 0005)
+## Tech choices (G-0006)
 
 These are deliberate. Do not introduce the rejected alternatives without an explicit decision.
 

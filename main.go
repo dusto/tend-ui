@@ -1,7 +1,7 @@
 // Command tend-ui is the standalone rich session surface for TEND: a webview
 // shell that attaches to the tend daemon over its socket as a peer client. It
 // serves its own UI from an in-process loopback server and renders richer
-// content than a terminal can (see the tend repo's ADR 0005). This is the
+// content than a terminal can (see global ADR G-0006). This is the
 // shell; the daemon client and session surfaces land in later work.
 package main
 
@@ -55,7 +55,7 @@ func run() error {
 		return fmt.Errorf("resolving working directory: %w", err)
 	}
 	// The sandbox: a separate loopback origin that renders agent-authored rich
-	// artifacts (HTML, SVG) with no path back to the shell or daemon (ADR 0005).
+	// artifacts (HTML, SVG) with no path back to the shell or daemon (G-0006 R4).
 	prev, err := preview.NewServer()
 	if err != nil {
 		return err

@@ -1,5 +1,5 @@
 // Package preview serves agent-authored artifact content in a sandbox isolated
-// from the privileged shell. Per ADR 0005 the shell (its owned HTML/CSS/JS, which
+// from the privileged shell. Per G-0006 R4 the shell (its owned HTML/CSS/JS, which
 // may reach the daemon) and untrusted agent content must not share an origin, so
 // this is a SECOND loopback HTTP server on its own port — its own browser origin —
 // with an unguessable per-run token. It serves ONLY stored artifacts under a

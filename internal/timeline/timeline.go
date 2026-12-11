@@ -63,6 +63,14 @@ type Timeline struct {
 	// Guarded by mu; reset on a session switch.
 	tools   []session.ToolRef
 	toolIdx map[string]int // tool_call_id -> index in tools
+
+	// onEvent is an optional observer invoked (outside mu) for every event on
+	// the followed session stream (used to forward live session artifact_written
+	// updates into the collaborative document tracker). isReplay is true for
+	// historical events replayed when attaching to a stream from seq 0.
+	onEvent     func(ev api.Event, isReplay bool)
+	subscribing bool
+	replayUntil uint64
 }
 
 // New returns a Timeline that pushes rendered blocks to hub. Rich artifacts
@@ -114,6 +122,15 @@ func (t *Timeline) ToolCalls() []session.ToolRef {
 	out := make([]session.ToolRef, len(t.tools))
 	copy(out, t.tools)
 	return out
+}
+
+// SetEventSink registers (or clears, when nil) an observer that receives every
+// event delivered on the currently followed session stream, along with whether
+// the event was part of a historical replay from seq 0.
+func (t *Timeline) SetEventSink(fn func(ev api.Event, isReplay bool)) {
+	t.mu.Lock()
+	t.onEvent = fn
+	t.mu.Unlock()
 }
 
 // Run connects and follows until ctx is cancelled, reconnecting with a fixed
@@ -230,6 +247,8 @@ func (t *Timeline) setStream(sess api.SessionInfo, epoch string) {
 	t.stream = sess.StreamID
 	t.epoch = epoch
 	t.lastSeq.Store(0)
+	t.subscribing = false
+	t.replayUntil = 0
 	t.coal.reset()
 	t.usage = session.Usage{} // a new session starts with no accounting
 	t.tools = nil
@@ -272,8 +291,22 @@ func (t *Timeline) pick(ctx context.Context, conn *client.Conn) (api.SessionInfo
 // block); any other resume failure falls back to a full replay once.
 func (t *Timeline) subscribe(ctx context.Context, conn *client.Conn) error {
 	from := t.lastSeq.Load()
+	if from == 0 {
+		t.mu.Lock()
+		t.subscribing = true
+		t.mu.Unlock()
+	}
+	var res api.EventsSubscribeResult
 	err := conn.Call(ctx, "events.subscribe",
-		api.EventsSubscribeParams{StreamID: t.stream, LastSeq: from}, &api.EventsSubscribeResult{})
+		api.EventsSubscribeParams{StreamID: t.stream, LastSeq: from}, &res)
+	if from == 0 {
+		t.mu.Lock()
+		t.subscribing = false
+		if err == nil {
+			t.replayUntil = res.Tail
+		}
+		t.mu.Unlock()
+	}
 	if err == nil || from == 0 {
 		return err
 	}
@@ -288,8 +321,23 @@ func (t *Timeline) subscribe(ctx context.Context, conn *client.Conn) error {
 		slog.Warn("tend-ui: timeline resume failed, replaying from start", "from_seq", from, "err", err)
 	}
 	t.lastSeq.Store(resume)
-	return conn.Call(ctx, "events.subscribe",
-		api.EventsSubscribeParams{StreamID: t.stream, LastSeq: resume}, &api.EventsSubscribeResult{})
+	if resume == 0 {
+		t.mu.Lock()
+		t.subscribing = true
+		t.mu.Unlock()
+	}
+	res = api.EventsSubscribeResult{}
+	err = conn.Call(ctx, "events.subscribe",
+		api.EventsSubscribeParams{StreamID: t.stream, LastSeq: resume}, &res)
+	if resume == 0 {
+		t.mu.Lock()
+		t.subscribing = false
+		if err == nil {
+			t.replayUntil = res.Tail
+		}
+		t.mu.Unlock()
+	}
+	return err
 }
 
 // onNotify runs on the connection read goroutine. It advances the cursor and
@@ -315,7 +363,12 @@ func (t *Timeline) onNotify(method string, params json.RawMessage, resub chan<- 
 		t.applyUsage(p.Event)
 		t.applyTools(p.Event)
 		t.coal.handle(p.Event)
+		sink := t.onEvent
+		isReplay := t.subscribing || (p.Event.Seq > 0 && p.Event.Seq <= t.replayUntil)
 		t.mu.Unlock()
+		if sink != nil {
+			sink(p.Event, isReplay)
+		}
 	case "event.subscription_closed":
 		// Only a close for the stream we are currently following should trigger a
 		// re-subscribe. A late close for a stream we switched away from must be

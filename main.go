@@ -17,6 +17,7 @@ import (
 	"github.com/dusto/tend/api"
 
 	"github.com/dusto/tend-ui/internal/bridge"
+	"github.com/dusto/tend-ui/internal/collab"
 	"github.com/dusto/tend-ui/internal/control"
 	"github.com/dusto/tend-ui/internal/preview"
 	"github.com/dusto/tend-ui/internal/session"
@@ -47,6 +48,7 @@ func run() error {
 	// the daemon is up yet.
 	evHub := bridge.NewHub[api.Event]()
 	tlHub := bridge.NewHub[string]()
+	collabHub := bridge.NewHub[collab.Update]()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -68,10 +70,24 @@ func run() error {
 	ctl := control.New(dir)
 	defer func() { _ = ctl.Close() }()
 	wsBridge := bridge.New(dir, evHub)
+	collabTracker := collab.NewTracker(collabHub)
+	collabWatcher := collab.NewWatcher(dir, collabTracker)
+	defer func() { _ = collabWatcher.Close() }()
+	collabTracker.SetFetcher(collabWatcher)
+	tl.SetEventSink(func(ev api.Event, isReplay bool) {
+		if !isReplay {
+			_, _ = collabTracker.HandleEvent(ev)
+		}
+	})
 	go wsBridge.Run(ctx)
 	go tl.Run(ctx)
+	go collabTracker.RunEventBridge(ctx, evHub)
+	go collabWatcher.Run(ctx)
 
-	srv, err := ui.NewServer(evHub, tlHub, lister, tl, wsBridge, ctl)
+	srv, err := ui.NewServer(evHub, tlHub, lister, tl, wsBridge, ctl,
+		ui.WithCollab(collabTracker, collabHub),
+		ui.WithCollabWatcher(collabWatcher),
+	)
 	if err != nil {
 		return err
 	}

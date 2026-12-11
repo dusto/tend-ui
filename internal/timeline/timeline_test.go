@@ -289,3 +289,49 @@ func TestSetStreamClearsBrowserOnSwitch(t *testing.T) {
 	default:
 	}
 }
+
+func TestSetEventSinkForwardsFollowedSessionArtifactsOnly(t *testing.T) {
+	tl := New("/repo", bridge.NewHub[string]())
+	tl.setStream(api.SessionInfo{SessionID: "ses-1", StreamID: "session:ses-1"}, "epoch-1")
+	tl.mu.Lock()
+	tl.replayUntil = 5
+	tl.mu.Unlock()
+
+	type seen struct {
+		ev       api.Event
+		isReplay bool
+	}
+	var got []seen
+	tl.SetEventSink(func(ev api.Event, isReplay bool) { got = append(got, seen{ev: ev, isReplay: isReplay}) })
+
+	resub := make(chan struct{}, 1)
+	push := func(stream api.StreamID, seq uint64, evType string, payload any) {
+		p := mustJSON(api.EventPushParams{Event: api.Event{
+			StreamID: stream, Seq: seq, CursorSeq: seq, Type: evType, Payload: mustJSON(payload),
+		}})
+		tl.onNotify("event.push", p, resub)
+	}
+
+	// Event from an unfollowed stream must be dropped.
+	push("session:ses-other", 10, "artifact_written", api.ArtifactWritten{
+		SessionID: "ses-other", URI: "file:///repo/other.md", Content: "# Other",
+	})
+	// Historical replay event (seq <= replayUntil) arrives marked isReplay=true.
+	push("session:ses-1", 3, "artifact_written", api.ArtifactWritten{
+		SessionID: "ses-1", URI: "file:///repo/adr.md", Content: "# Old Replay",
+	})
+	// Live event (seq > replayUntil) arrives marked isReplay=false.
+	push("session:ses-1", 6, "artifact_written", api.ArtifactWritten{
+		SessionID: "ses-1", URI: "file:///repo/adr.md", Content: "# Live ADR",
+	})
+
+	if len(got) != 2 {
+		t.Fatalf("sink got %d events, want 2: %+v", len(got), got)
+	}
+	if !got[0].isReplay || got[0].ev.Seq != 3 {
+		t.Errorf("first event = %+v, want seq=3 isReplay=true", got[0])
+	}
+	if got[1].isReplay || got[1].ev.Seq != 6 {
+		t.Errorf("second event = %+v, want seq=6 isReplay=false", got[1])
+	}
+}

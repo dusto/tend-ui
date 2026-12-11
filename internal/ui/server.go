@@ -21,6 +21,7 @@ import (
 	"github.com/dusto/tend/api"
 
 	"github.com/dusto/tend-ui/internal/bridge"
+	"github.com/dusto/tend-ui/internal/collab"
 	"github.com/dusto/tend-ui/internal/session"
 	"github.com/dusto/tend-ui/web"
 	"github.com/dusto/tend-ui/web/templates"
@@ -68,15 +69,18 @@ type Commander interface {
 // pre-rendered session-timeline blocks; it also serves the session rail and
 // routes selection to the timeline.
 type Server struct {
-	ln    net.Listener
-	token string
-	base  string
-	evHub *bridge.Hub[api.Event]
-	tlHub *bridge.Hub[string]
-	list  Lister
-	tl    SessionSurface
-	conn  ConnStatus
-	ctl   Commander
+	ln            net.Listener
+	token         string
+	base          string
+	evHub         *bridge.Hub[api.Event]
+	tlHub         *bridge.Hub[string]
+	collabHub     *bridge.Hub[collab.Update]
+	collab        CollabStore
+	collabWatcher CollabWatcher
+	list          Lister
+	tl            SessionSurface
+	conn          ConnStatus
+	ctl           Commander
 }
 
 // newToken returns a fresh unguessable per-run token.
@@ -91,8 +95,10 @@ func newToken() (string, error) {
 // NewServer starts the loopback server and returns it. evHub carries raw
 // workspace events (the activity feed); tlHub carries pre-rendered session
 // timeline blocks; list backs the session rail and tl receives its selection.
+// Optional ServerOption values attach additional surfaces such as the live
+// collaborative document preview (WithCollab).
 // The caller navigates the webview to Base() and must Close it.
-func NewServer(evHub *bridge.Hub[api.Event], tlHub *bridge.Hub[string], list Lister, tl SessionSurface, conn ConnStatus, ctl Commander) (*Server, error) {
+func NewServer(evHub *bridge.Hub[api.Event], tlHub *bridge.Hub[string], list Lister, tl SessionSurface, conn ConnStatus, ctl Commander, opts ...ServerOption) (*Server, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("ui: listen: %w", err)
@@ -121,6 +127,17 @@ func NewServer(evHub *bridge.Hub[api.Event], tlHub *bridge.Hub[string], list Lis
 		conn:  conn,
 		ctl:   ctl,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	if s.collab == nil {
+		s.collab = collab.NewTracker(nil)
+	}
+	if s.collabHub == nil {
+		s.collabHub = bridge.NewHub[collab.Update]()
+	}
 
 	mux := http.NewServeMux()
 	// Static assets (htmx, Alpine, css, fonts). More specific than the index
@@ -134,6 +151,11 @@ func NewServer(evHub *bridge.Hub[api.Event], tlHub *bridge.Hub[string], list Lis
 	mux.HandleFunc(prefix+"timeline", func(w http.ResponseWriter, r *http.Request) {
 		serveSSE(w, r, s.tlHub, "item", func(html string) string { return html })
 	})
+	// Collaborative Markdown ADR preview surface and live SSE stream.
+	mux.HandleFunc(prefix+"collab", s.handleCollabPage)
+	mux.HandleFunc(prefix+"collab/doc", s.handleCollabDoc)
+	mux.HandleFunc(prefix+"collab/watch", s.handleCollabWatch)
+	mux.HandleFunc(prefix+"collab/events", s.handleCollabEvents)
 	// The session rail (htmx-polled) and selection, and the focused-session header.
 	mux.HandleFunc(prefix+"sessions", s.handleSessions)
 	mux.HandleFunc(prefix+"select", s.handleSelect)

@@ -103,3 +103,27 @@ func TestEmptyInput(t *testing.T) {
 		t.Errorf("empty/blank input should render empty")
 	}
 }
+
+func TestCollabADRDirectivesStrippedSafely(t *testing.T) {
+	adr := strings.Join([]string{
+		"# ADR 0009: Live Collab",
+		"",
+		"<!-- @tend id=sec-auth role=security provider=agy mode=direct -->",
+		"## Authentication",
+		"",
+		"Use per-run tokens with <script>alert(1)</script> neutralized.",
+		"<!-- @tend:end -->",
+	}, "\n")
+
+	got := ToSafeHTML(adr)
+	for _, want := range []string{"<h1", "ADR 0009: Live Collab", "<h2", "Authentication", "Use per-run tokens"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("ADR markdown missing %q: %q", want, got)
+		}
+	}
+	for _, bad := range []string{"@tend", "<!--", "<script", "</script>"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("ADR markdown leaked %q: %q", bad, got)
+		}
+	}
+}

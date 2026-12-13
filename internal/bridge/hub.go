@@ -1,7 +1,7 @@
 // Package bridge connects tend-ui to the tend daemon: it dials the socket via
 // the shared client, subscribes to event streams, and fans the events out to the
 // UI's SSE endpoints. tendd stays a pure protocol daemon — this is the adapter
-// between its JSON-RPC event bus and the browser (see ADR 0005).
+// between its JSON-RPC event bus and the browser (see G-0006 R2).
 package bridge
 
 import "sync"

@@ -12,7 +12,48 @@ CLI over the same socket, not served by `tendd`. It renders richer content than 
 terminal can: a live session timeline, tool calls, diffs, artifacts, markdown, and
 sandboxed previews. It is **mostly Go**: a `webview_go` window + an in-process loopback
 HTTP server that adapts daemon JSON-RPC to HTML. The architecture + stack decision is
-recorded in **ADR 0005** in the tend repo (`docs/adr/0005-tend-ui-webview-client.md`).
+recorded in global ADR **G-0006** (`../tend-planning/adr/global/G-0006-tend-ui-webview-client.md`).
+
+## Architecture, ADRs & OpenSpec Store
+
+This is a **code repository**. All ADRs, living system diagrams, initiative RFCs,
+cross-repo behavioral contracts, per-repo living specs, and in-flight OpenSpec changes
+live in `tend-planning`, configured as an OpenSpec Store (G-0008 R1).
+
+Read `../tend-planning/agents/shared-rules.md` first; shared rules are not repeated
+here. Register the store locally (`openspec store register ../tend-planning`) and use
+`openspec workset` (or keep `../tend-planning` checked out on `main`). If pinning
+contract snapshots, read contracts at the tag in `.architecture-version`.
+
+| What | Where |
+|------|-------|
+| OpenSpec Store pointer | `openspec/config.yaml` (`store: tend-planning`, config-only) |
+| This repo's ADRs (prefix `U`) | `tend-planning/adr/tend-ui/`: cite `U-NNNN Rn` |
+| Global ADRs | `tend-planning/adr/global/`: cite `G-NNNN Rn` |
+| New ADRs | PR in `tend-planning`, **never** in this repo (G-0008 R1) |
+| Living system diagrams | `tend-planning/architecture/` |
+| Initiative designs (RFCs) | `tend-planning/rfcs/` |
+| Living specs (this repo) | `tend-planning/openspec/specs/tend-ui/` |
+| In-flight OpenSpec changes | `tend-planning/openspec/changes/` |
+| Contracts this repo implements | `tend-planning/openspec/specs/contracts/daemon-jsonrpc/spec.md` (**consumer**) at `.architecture-version` |
+| Work tracking (beads) | `BEADS_DIR=../tend-planning/.beads bd ...` (label `repo:tend-ui`) |
+
+## Engineering & Token Discipline (Strict)
+
+### 1. Code Like a Lazy Senior Dev (Minimal Diffs)
+* **Reuse before writing.** Search the repo (`rg`) for existing helpers, types, and patterns before creating new ones.
+* **No speculative abstractions.** Do not add wrappers, interfaces, feature flags, config knobs, or error handlers for hypothetical future cases. Solve only the stated problem.
+* **Touch the fewest lines possible.** Keep diffs small and local. Do not reformat, rename, or "clean up" unrelated code nearby.
+* **Delete over add.** If a requirement can be met by removing or simplifying existing code rather than adding a new branch, do that.
+
+### 2. Context & Tool Hygiene (Zero-Bloat Reads)
+* **Read surgical slices, never whole files.** Locate targets with `rg -n` first, then read only `±30` lines around the match. Never re-read a file already in context unless you edited it.
+* **Map structure before content.** List file paths or symbol signatures before opening files.
+* **Filter noisy CLI output at the shell.** Never dump raw logs from `git`, `kubectl`, `docker`, `terraform`, builds, or test suites into context. Pipe through `rg`, `head`, `tail`, `jq`, or use quiet/summary flags (`-q`, `--short`, `--stat`) so only failures and diffs enter context.
+
+### 3. Execution & Output Style
+* **Fail fast.** If an approach fails twice with the same error, stop guessing and report the exact blocker.
+* **Be terse.** No preamble, no post-edit walkthroughs, and no restating what the diff already shows. Output only the root cause, the minimal change, or direct questions.
 
 ## Dev commands
 
@@ -47,9 +88,10 @@ gofmt -l . | grep -v '^third_party/'           # output must be empty
 golangci-lint run                              # 0 issues
 go generate ./... && git diff --exit-code web/ # no templ drift
 npm test                                       # JS tests pass
+../tend-planning/scripts/check-adr-refs.sh .   # no local ADRs; valid citations
 ```
 
-## Tech choices (ADR 0005)
+## Tech choices (G-0006)
 
 These are deliberate. Do not introduce the rejected alternatives without an explicit decision.
 

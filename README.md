@@ -7,7 +7,7 @@ tool calls, diffs, artifacts, markdown, and sandboxed previews.
 
 tend-ui is not a second editor and it is **not served by `tendd`**. The daemon
 stays a pure protocol/runtime daemon; tend-ui runs its own in-process loopback
-HTTP server that adapts daemon JSON-RPC to HTML. See ADR 0005 in the tend repo.
+HTTP server that adapts daemon JSON-RPC to HTML. See global ADR G-0006 in `tend-planning`.
 
 > Status: early — this is the shell (loopback server + embedded frontend). The
 > daemon client, the SSE event stream, and the session surfaces come next.

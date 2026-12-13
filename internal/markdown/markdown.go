@@ -8,7 +8,7 @@
 //
 // RICH or executable content (mermaid diagrams, raw HTML, images, webviews) is
 // deliberately NOT rendered here — it belongs in the sandboxed preview surface on
-// a separate origin (tend-du1.9, ADR 0005). A fenced ```mermaid block is left as
+// a separate origin (tend-du1.9, G-0006 R4). A fenced ```mermaid block is left as
 // a labelled code block (its language class preserved) so its source is readable;
 // actually drawing it is the sandbox's job.
 package markdown

@@ -14,21 +14,28 @@ sandboxed previews. It is **mostly Go**: a `webview_go` window + an in-process l
 HTTP server that adapts daemon JSON-RPC to HTML. The architecture + stack decision is
 recorded in global ADR **G-0006** (`../tend-planning/adr/global/G-0006-tend-ui-webview-client.md`).
 
-## Architecture, ADRs & Specs
+## Architecture, ADRs & OpenSpec Store
 
-This repo follows the shared rules in
-`../tend-planning/agents/shared-rules.md`. Read them first; they are not repeated
-here. Keep `../tend-planning` on `main` (ADRs are append-only); read cross-repo
-contracts at the tag in `.architecture-version`.
+This is a **code repository**. All ADRs, living system diagrams, initiative RFCs,
+cross-repo behavioral contracts, per-repo living specs, and in-flight OpenSpec changes
+live in `tend-planning`, configured as an OpenSpec Store (G-0008 R1).
+
+Read `../tend-planning/agents/shared-rules.md` first; shared rules are not repeated
+here. Register the store locally (`openspec store register ../tend-planning`) and use
+`openspec workset` (or keep `../tend-planning` checked out on `main`). If pinning
+contract snapshots, read contracts at the tag in `.architecture-version`.
 
 | What | Where |
 |------|-------|
-| This repo's ADRs (prefix `U`) | `../tend-planning/adr/tend-ui/`: cite `U-NNNN Rn` |
-| Global ADRs | `../tend-planning/adr/global/`: cite `G-NNNN Rn` |
-| New ADRs | PR in `tend-planning`, **never** in this repo (G-0001 R1) |
-| Living specs | `openspec/specs/` |
-| In-flight changes | `openspec/changes/` |
-| Contracts this repo implements | `design/contracts/daemon-jsonrpc.md` (**consumer**) at `.architecture-version` |
+| OpenSpec Store pointer | `openspec/config.yaml` (`store: tend-planning`, config-only) |
+| This repo's ADRs (prefix `U`) | `tend-planning/adr/tend-ui/`: cite `U-NNNN Rn` |
+| Global ADRs | `tend-planning/adr/global/`: cite `G-NNNN Rn` |
+| New ADRs | PR in `tend-planning`, **never** in this repo (G-0008 R1) |
+| Living system diagrams | `tend-planning/architecture/` |
+| Initiative designs (RFCs) | `tend-planning/rfcs/` |
+| Living specs (this repo) | `tend-planning/openspec/specs/tend-ui/` |
+| In-flight OpenSpec changes | `tend-planning/openspec/changes/` |
+| Contracts this repo implements | `tend-planning/openspec/specs/contracts/daemon-jsonrpc/spec.md` (**consumer**) at `.architecture-version` |
 | Work tracking (beads) | `BEADS_DIR=../tend-planning/.beads bd ...` (label `repo:tend-ui`) |
 
 ## Engineering & Token Discipline (Strict)

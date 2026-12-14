@@ -1,36 +1,52 @@
 # tend-ui
 
 The standalone **rich session surface** for [TEND](https://github.com/dusto/tend)
-— a `webview` shell that attaches to the `tendd` daemon over its socket as a peer
-client and renders richer content than a terminal can: a live session timeline,
-tool calls, diffs, artifacts, markdown, and sandboxed previews.
+— a `webview` shell that attaches to the `tendd` daemon over its Unix socket as a peer
+client and renders richer content than a terminal can: a live session timeline, tool
+calls, diffs, inline artifacts, approvals, sandboxed HTML/SVG previews, and live
+collaborative Markdown previews (`doc:*`).
 
-tend-ui is not a second editor and it is **not served by `tendd`**. The daemon
-stays a pure protocol/runtime daemon; tend-ui runs its own in-process loopback
-HTTP server that adapts daemon JSON-RPC to HTML. See global ADR G-0006 in `tend-planning`.
+`tend-ui` is not a second editor and is **not served by `tendd`**. The daemon stays a
+pure local JSON-RPC runtime; `tend-ui` runs its own in-process loopback HTTP/SSE server
+that adapts daemon JSON-RPC to HTML.
 
-> Status: early — this is the shell (loopback server + embedded frontend). The
-> daemon client, the SSE event stream, and the session surfaces come next.
+> **End-to-end guides:** See the [TEND User Documentation Hub](https://github.com/dusto/tend/blob/main/docs/README.md)
+> ([Getting Started](https://github.com/dusto/tend/blob/main/docs/getting-started.md),
+> [Configuration](https://github.com/dusto/tend/blob/main/docs/configuration.md)) for
+> full-stack installation and daemon setup. This README covers `tend-ui` build, launch,
+> and webview-specific features.
+
+## Features
+
+- **Live session timeline & activity feed:** Connects to `tendd` over `tend.sock` for
+  the launch directory, auto-reconnecting if the daemon starts or restarts later.
+- **Approvals & controls:** Review and approve/deny pending workspace approvals and
+  follow active sessions alongside `tend.nvim`.
+- **Inline artifacts & preview sandbox:** Renders written-file artifacts inline and
+  previews rich HTML/SVG artifacts inside a separate loopback origin with no path back
+  to the shell or daemon.
+- **Live collaborative document preview:** Subscribes to `doc:*` streams to render live
+  Markdown previews (e.g. ADRs and design docs) as you and agents collaborate in Neovim.
 
 ## Stack
 
-- **webview_go** shell (WebKitGTK) — the window.
-- An in-process **loopback HTTP server** (127.0.0.1, random port, per-run token
-  in the URL path) — the only thing the webview talks to.
-- **htmx** + **SSE** for the wire, **Alpine.js** for local UI state, **templ**
-  for type-safe Go HTML — all vendored/embedded, no JS build step.
+- **webview_go** shell (WebKitGTK) — the desktop window.
+- An in-process **loopback HTTP server** (`127.0.0.1`, random port, per-run token in the
+  URL path) — the only thing the webview talks to.
+- **htmx** + **SSE** for live updates, **Alpine.js** for local UI state, **templ** for
+  type-safe Go HTML — all vendored/embedded, no JS build step.
 - The shared **`github.com/dusto/tend/client`** package for the daemon socket.
 
 ## Requirements
 
-- **Go 1.26+**, cgo enabled, a C toolchain (`gcc`).
+- **Go 1.26+**, cgo enabled, and a C toolchain (`gcc`).
 - **GTK 3** and **WebKitGTK 4.1** dev packages (Fedora:
   `gtk3-devel webkit2gtk4.1-devel`). The vendored `webview_go`
   (`third_party/webview_go`) carries the one-line `webkit2gtk-4.0 → 4.1`
   pkg-config change via a `go.mod` replace.
 - [`templ`](https://templ.guide) only to regenerate templates
   (`go install github.com/a-h/templ/cmd/templ@latest`); the generated
-  `*_templ.go` are committed, so a plain build does not need it.
+  `*_templ.go` files are committed, so a plain build does not need it.
 
 ## Build & run
 
@@ -41,13 +57,20 @@ make test       # go test ./...
 make js-test    # JS unit tests (Node built-in runner)
 make lint       # golangci-lint
 make generate   # regenerate templ + tidy
-make check      # the full pre-PR gate (mirrors CI)
+make check      # full pre-PR gate (mirrors CI)
 ```
 
-Standards, tech-choice rationale, and the pre-PR checklist live in
-[AGENTS.md](AGENTS.md).
+Launch `tend-ui` from the repository directory you want to observe (it attaches to
+`tendd` for the current working directory and reconnects automatically):
 
-`TENDUI_DEBUG=1 ./tend-ui` opens the WebKitGTK inspector for development.
+```sh
+cd /path/to/your/repo
+tend-ui
+```
+
+Set `TENDUI_DEBUG=1 tend-ui` to enable the WebKitGTK developer inspector.
+
+Contributor standards and the pre-PR checklist live in [AGENTS.md](AGENTS.md).
 
 ## License
 

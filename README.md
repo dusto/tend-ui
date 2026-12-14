@@ -13,7 +13,8 @@ that adapts daemon JSON-RPC to HTML.
 > **End-to-end guides:** See the [TEND User Documentation Hub](https://github.com/dusto/tend/blob/main/docs/README.md)
 > ([Getting Started](https://github.com/dusto/tend/blob/main/docs/getting-started.md),
 > [Configuration](https://github.com/dusto/tend/blob/main/docs/configuration.md),
-> [Document Collaboration](https://github.com/dusto/tend/blob/main/docs/doc-collab.md)) for
+> [Document Collaboration](https://github.com/dusto/tend/blob/main/docs/doc-collab.md),
+> [Surfaces & Sandboxing](https://github.com/dusto/tend/blob/main/docs/surfaces-and-sandboxing.md)) for
 > full-stack installation, daemon setup, and multi-agent collaboration workflows. This
 > README covers `tend-ui` build, launch, and webview-specific features.
 
@@ -24,8 +25,9 @@ that adapts daemon JSON-RPC to HTML.
 - **Approvals & controls:** Review and approve/deny pending workspace approvals and
   follow active sessions alongside `tend.nvim`.
 - **Inline artifacts & preview sandbox:** Renders written-file artifacts inline and
-  previews rich HTML/SVG artifacts inside a separate loopback origin with no path back
-  to the shell or daemon.
+  previews rich HTML/SVG artifacts inside a separate loopback origin (`sandbox="allow-scripts"`,
+  strict CSP, in-memory capped at 256) with no path back to the shell, filesystem, or
+  daemon (see [Optional Surfaces & Sandboxing](https://github.com/dusto/tend/blob/main/docs/surfaces-and-sandboxing.md#rich-webview-surface-tend-ui)).
 - **Live collaborative document preview:** Open the `collab preview` view in the
   titlebar and attach a Markdown document (file path or `file://` URI, plus optional
   `doc:*` stream ID) to watch live rendered updates as you and agents collaborate in

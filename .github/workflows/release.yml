@@ -1,0 +1,130 @@
+name: release
+
+# Builds and publishes prebuilt cgo tend-ui binaries across all four Unix targets
+# (linux/amd64, linux/arm64, darwin/amd64, darwin/arm64) with SHA-256
+# checksums.txt and GitHub Artifact Attestations (G-0011 R1-R5, G-0012 R1-R4).
+# Fires on v* tag pushes or manual workflow_dispatch on an existing v* tag ref.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: preflight checks
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release tag
+        id: tag
+        run: python3 .github/scripts/verify_release_tag.py
+      - name: Verify tagged tend version in go.mod
+        run: python3 .github/scripts/check_tend_pin.py
+      - name: Run release script unit tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      - uses: jdx/mise-action@v2 # installs Go + templ + Node per .mise.toml
+      - name: Regenerate templ templates
+        run: go generate ./...
+      - name: Verify zero templ drift
+        run: git diff --exit-code web/
+      - name: Update apt package index
+        run: sudo apt-get update
+      - name: Install GTK 3 and WebKitGTK 4.1 dev packages
+        run: sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Run Go tests
+        run: go test ./...
+      - name: Run JS tests
+        run: npm test
+
+  build:
+    name: build ${{ matrix.os }}/${{ matrix.arch }}
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-latest
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - os: darwin
+            arch: arm64
+            runner: macos-15
+          - os: darwin
+            arch: amd64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Update apt package index
+        if: runner.os == 'Linux'
+        run: sudo apt-get update
+      - name: Install GTK 3 and WebKitGTK 4.1 dev packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build and package release archive
+        env:
+          TARGET_OS: ${{ matrix.os }}
+          TARGET_ARCH: ${{ matrix.arch }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          OUTPUT_DIR: dist
+        run: python3 .github/scripts/build_release_archive.py
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tend-ui-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/tend-ui_*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: attest & publish release
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create GitHub Release + upload assets
+      id-token: write # OIDC token for provenance attestation
+      attestations: write # publish GitHub Artifact Attestations
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download built archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: tend-ui-*
+          merge-multiple: true
+          path: dist
+      - name: Verify archives and generate checksums.txt
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          DIST_DIR: dist
+        run: python3 .github/scripts/publish_release.py --prepare
+      - name: Attest release archives and checksums
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/tend-ui_*.tar.gz
+            dist/checksums.txt
+      - name: Publish GitHub Release
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+          DIST_DIR: dist
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/publish_release.py --publish

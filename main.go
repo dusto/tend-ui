@@ -7,7 +7,9 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"runtime"
@@ -23,6 +25,7 @@ import (
 	"github.com/dusto/tend-ui/internal/session"
 	"github.com/dusto/tend-ui/internal/timeline"
 	"github.com/dusto/tend-ui/internal/ui"
+	"github.com/dusto/tend-ui/internal/version"
 )
 
 func init() {
@@ -33,9 +36,32 @@ func init() {
 }
 
 func main() {
+	handled, err := handleArgs(os.Args[1:], os.Stdout, os.Stderr)
+	if err != nil {
+		os.Exit(2)
+	}
+	if handled {
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("tend-ui: %v", err)
 	}
+}
+
+func handleArgs(args []string, stdout, stderr io.Writer) (bool, error) {
+	fs := flag.NewFlagSet("tend-ui", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	showVersion := fs.Bool("version", false, "print version and exit")
+	if err := fs.Parse(args); err != nil {
+		return false, err
+	}
+	if *showVersion {
+		if _, err := fmt.Fprintf(stdout, "tend-ui %s\n", version.Version); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // run wires the bridge, the loopback server, and the webview, and blocks in the

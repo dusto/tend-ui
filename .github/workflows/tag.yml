@@ -1,0 +1,48 @@
+name: tag
+
+# Cuts a version tag, then triggers the release workflow on it. Two entry points:
+#
+#   * PR label — when a PR merges carrying a `release:patch|minor|major` label,
+#     the matching bump is applied.
+#   * Manual — run this workflow with a chosen bump level.
+#
+# The tag is pushed with GITHUB_TOKEN, which (by design) does NOT trigger the
+# tag-push side of release.yml, so this workflow explicitly dispatches release.yml
+# on the new tag ref.
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump level
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write # push the tag
+  actions: write # dispatch release.yml
+
+jobs:
+  tag:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+        (contains(github.event.pull_request.labels.*.name, 'release:patch') ||
+         contains(github.event.pull_request.labels.*.name, 'release:minor') ||
+         contains(github.event.pull_request.labels.*.name, 'release:major')))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # need all tags to compute the next version
+
+      - name: Compute, push, and dispatch release tag
+        id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/tag_release.py

@@ -37,3 +37,8 @@ go.work.sum
 # local multi-module dev (tend pinned in go.mod; go.work uses ../tend locally)
 /go.work
 /go.work.sum
+
+# Release build artifacts & Python bytecode
+/dist/
+__pycache__/
+*.py[cod]

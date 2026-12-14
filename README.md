@@ -42,7 +42,45 @@ that adapts daemon JSON-RPC to HTML.
   type-safe Go HTML — all vendored/embedded, no JS build step.
 - The shared **`github.com/dusto/tend/client`** package for the daemon socket.
 
-## Requirements
+## Install
+
+Prebuilt binaries are published on [GitHub Releases](https://github.com/dusto/tend-ui/releases)
+for Linux and macOS (`linux_amd64`, `linux_arm64`, `darwin_amd64` Intel, and
+`darwin_arm64` Apple Silicon), along with SHA-256 `checksums.txt` and GitHub Artifact
+Attestations.
+
+> Because `tend-ui` uses cgo and a local `replace ./third_party/webview_go` directive in
+> `go.mod`, `go install github.com/dusto/tend-ui@latest` is not supported — use a
+> prebuilt release archive or build from a local checkout below.
+
+1. Download `tend-ui_<ver>_<os>_<arch>.tar.gz` and `checksums.txt` from
+   [Releases](https://github.com/dusto/tend-ui/releases).
+2. Verify the checksum and SLSA build provenance attestation:
+
+   ```sh
+   sha256sum -c --ignore-missing checksums.txt
+   gh attestation verify tend-ui_<ver>_<os>_<arch>.tar.gz --repo dusto/tend-ui
+   ```
+
+3. Extract `tend-ui` onto your `PATH` and verify the version:
+
+   ```sh
+   tar -xzf tend-ui_<ver>_<os>_<arch>.tar.gz -C ~/.local/bin tend-ui
+   tend-ui --version
+   ```
+
+- **Linux runtime libraries:** Prebuilt Linux binaries dynamically link GTK 3 and
+  WebKitGTK 4.1 (`gtk3` / `webkit2gtk-4.1` runtime packages must be installed).
+- **macOS (unsigned binary):** macOS release binaries currently ship unsigned (not
+  notarized). Before first launch, clear Gatekeeper's quarantine attribute:
+
+  ```sh
+  xattr -d com.apple.quarantine ~/.local/bin/tend-ui
+  ```
+
+  (Alternatively, allow `tend-ui` under **System Settings → Privacy & Security**.)
+
+## Requirements (building from source)
 
 - **Go 1.26+**, cgo enabled, and a C toolchain (`gcc`).
 - **GTK 3** and **WebKitGTK 4.1** dev packages (Fedora:

@@ -12,9 +12,10 @@ that adapts daemon JSON-RPC to HTML.
 
 > **End-to-end guides:** See the [TEND User Documentation Hub](https://github.com/dusto/tend/blob/main/docs/README.md)
 > ([Getting Started](https://github.com/dusto/tend/blob/main/docs/getting-started.md),
-> [Configuration](https://github.com/dusto/tend/blob/main/docs/configuration.md)) for
-> full-stack installation and daemon setup. This README covers `tend-ui` build, launch,
-> and webview-specific features.
+> [Configuration](https://github.com/dusto/tend/blob/main/docs/configuration.md),
+> [Document Collaboration](https://github.com/dusto/tend/blob/main/docs/doc-collab.md)) for
+> full-stack installation, daemon setup, and multi-agent collaboration workflows. This
+> README covers `tend-ui` build, launch, and webview-specific features.
 
 ## Features
 
@@ -25,8 +26,10 @@ that adapts daemon JSON-RPC to HTML.
 - **Inline artifacts & preview sandbox:** Renders written-file artifacts inline and
   previews rich HTML/SVG artifacts inside a separate loopback origin with no path back
   to the shell or daemon.
-- **Live collaborative document preview:** Subscribes to `doc:*` streams to render live
-  Markdown previews (e.g. ADRs and design docs) as you and agents collaborate in Neovim.
+- **Live collaborative document preview:** Open the `collab preview` view in the
+  titlebar and attach a Markdown document (file path or `file://` URI, plus optional
+  `doc:*` stream ID) to watch live rendered updates as you and agents collaborate in
+  Neovim (see [Document Collaboration](https://github.com/dusto/tend/blob/main/docs/doc-collab.md)).
 
 ## Stack
 

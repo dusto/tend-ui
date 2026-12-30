@@ -11,45 +11,6 @@ import (
 	"github.com/dusto/tend-ui/internal/session"
 )
 
-// approvalTitle is a human-facing headline for a pending approval by kind.
-func approvalTitle(a api.ApprovalSummary) string {
-	switch a.Kind {
-	case "file_edit":
-		return "Apply file edit?"
-	case "pane_run":
-		return "Run command?"
-	case "pane_open":
-		return "Open a shell pane?"
-	case "filesystem_access":
-		return "Allow filesystem access?"
-	case "code_action":
-		return "Apply code action?"
-	case "agent_tool":
-		return "Allow tool call?"
-	default:
-		return "Approve " + a.Kind + "?"
-	}
-}
-
-// approvalToolName is the provider-native tool's title for an agent_tool
-// approval (e.g. "Write file"), or "" for another kind.
-func approvalToolName(a api.ApprovalSummary) string {
-	if d := approvalDetail(a); d.AgentTool != nil {
-		return d.AgentTool.Title
-	}
-	return ""
-}
-
-// approvalToolInput is the pretty-printed input for an agent_tool approval, so a
-// client can review the exact call the agent's own tool is about to make. "" for
-// another kind or an empty input.
-func approvalToolInput(a api.ApprovalSummary) string {
-	if d := approvalDetail(a); d.AgentTool != nil {
-		return prettyJSON(d.AgentTool.RawInput)
-	}
-	return ""
-}
-
 // artifactFileName is the display name for an artifact: the file's basename,
 // with any file:// prefix stripped.
 func artifactFileName(uri string) string {
@@ -92,54 +53,25 @@ func artifactIsRich(uri string) bool {
 	return false
 }
 
-// prettyJSON renders raw JSON indented for display, falling back to the trimmed
-// raw text when it does not parse and "" when empty.
-func prettyJSON(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
+// choiceClass styles an approval choice button: allow vs reject, with "always"
+// visually distinct from "once" (it creates a standing rule in the agent).
+func choiceClass(c api.ApprovalChoice) string {
+	cls := "btn deny"
+	if strings.HasPrefix(c.Kind, "allow_") {
+		cls = "btn approve"
 	}
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
-		return strings.TrimSpace(string(raw))
+	if strings.HasSuffix(c.Kind, "_always") {
+		cls += " always"
 	}
-	out, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return strings.TrimSpace(string(raw))
-	}
-	return string(out)
+	return cls
 }
 
-// approvalDetail decodes an approval's Detail into the typed view. Returns the
-// zero value when it does not decode.
-func approvalDetail(a api.ApprovalSummary) api.ApprovalDetail {
-	var d api.ApprovalDetail
-	_ = json.Unmarshal(a.Detail, &d)
-	return d
-}
-
-// approvalDiff returns the unified diff for a file-edit approval (all targets
-// joined), or "" for a non-edit kind.
-func approvalDiff(a api.ApprovalSummary) string {
-	d := approvalDetail(a)
-	if d.FileEdit == nil {
-		return ""
+// choiceEndpoint is where a choice button posts: /approve for allow_*, else /deny.
+func choiceEndpoint(c api.ApprovalChoice) string {
+	if strings.HasPrefix(c.Kind, "allow_") {
+		return "approve"
 	}
-	var b strings.Builder
-	for i, tgt := range d.FileEdit.Targets {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		b.WriteString(tgt.URI + "\n" + tgt.Diff)
-	}
-	return b.String()
-}
-
-// approvalCommand returns the command for a pane-run approval, or "".
-func approvalCommand(a api.ApprovalSummary) string {
-	if d := approvalDetail(a); d.PaneRun != nil {
-		return d.PaneRun.Command
-	}
-	return ""
+	return "deny"
 }
 
 // diffLineClass classifies a unified-diff line for coloring.
@@ -266,4 +198,35 @@ func evRoot(ev api.Event) string {
 		return ""
 	}
 	return filepath.Base(ev.WorktreeRoot)
+}
+
+// evSummary is a short human description of a workspace event, or "". For
+// approval_resolved it says how and by whom it was answered, so a standing rule
+// created elsewhere ("always allowed by nvim") is visible (G-0014 R4).
+func evSummary(ev api.Event) string {
+	if ev.Type != "approval_resolved" {
+		return ""
+	}
+	var r api.ApprovalResolved
+	if json.Unmarshal(ev.Payload, &r) != nil {
+		return ""
+	}
+	var out string
+	switch r.Choice {
+	case api.ChoiceAllowAlways:
+		out = "always allowed"
+	case api.ChoiceRejectAlways:
+		out = "always denied"
+	default:
+		out = "denied"
+		if r.Approved {
+			out = "approved"
+		}
+	}
+	if r.Responder != "" {
+		out += " by " + string(r.Responder)
+	} else if r.Reason != "" {
+		out += " — " + r.Reason
+	}
+	return out
 }

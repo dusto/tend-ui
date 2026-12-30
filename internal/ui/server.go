@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dusto/tend/api"
@@ -58,7 +59,7 @@ type ConnStatus interface {
 // approvals, prompt, cancel/stop). *control.Controller satisfies it.
 type Commander interface {
 	Approvals(ctx context.Context, sessionID api.SessionID) ([]api.ApprovalSummary, error)
-	Respond(ctx context.Context, id api.ApprovalID, approved bool) error
+	Respond(ctx context.Context, id api.ApprovalID, approved bool, choice string) error
 	Prompt(ctx context.Context, sessionID api.SessionID, text string) error
 	Cancel(ctx context.Context, sessionID api.SessionID) error
 	Stop(ctx context.Context, sessionID api.SessionID) error
@@ -81,6 +82,12 @@ type Server struct {
 	tl            SessionSurface
 	conn          ConnStatus
 	ctl           Commander
+
+	// failure is the last failed approval answer, shown on the approvals panel
+	// until dismissed or until that approval is no longer pending (G-0015 R2).
+	failMu  sync.Mutex
+	failID  api.ApprovalID
+	failMsg string
 }
 
 // newToken returns a fresh unguessable per-run token.
@@ -222,8 +229,29 @@ func (s *Server) focusedApprovals(ctx context.Context) []api.ApprovalSummary {
 // handleApprovals renders the focused session's pending approvals (htmx-polled),
 // so a mutation waiting on approval appears and can be answered.
 func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
+	if r.FormValue("dismiss") != "" {
+		s.setFailure("", "")
+	}
+	s.renderApprovals(w, r, s.focusedApprovals(r.Context()))
+}
+
+// renderApprovals writes the approvals panel with any still-relevant failure: a
+// failure whose approval is no longer pending has been reconciled away.
+func (s *Server) renderApprovals(w http.ResponseWriter, r *http.Request, approvals []api.ApprovalSummary) {
+	s.failMu.Lock()
+	if s.failID != "" && !containsApproval(approvals, s.failID) {
+		s.failID, s.failMsg = "", ""
+	}
+	failure := s.failMsg
+	s.failMu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = templates.ApprovalsPanel(s.focusedApprovals(r.Context())).Render(r.Context(), w)
+	_ = templates.ApprovalsPanel(approvals, failure).Render(r.Context(), w)
+}
+
+func (s *Server) setFailure(id api.ApprovalID, msg string) {
+	s.failMu.Lock()
+	s.failID, s.failMsg = id, msg
+	s.failMu.Unlock()
 }
 
 // handleRespond answers an approval (approve or deny) and returns the refreshed
@@ -247,16 +275,18 @@ func (s *Server) handleRespond(approved bool) http.HandlerFunc {
 		// request falls through to a no-op re-render.
 		approvals := s.focusedApprovals(r.Context())
 		if containsApproval(approvals, api.ApprovalID(id)) {
-			if err := s.ctl.Respond(r.Context(), api.ApprovalID(id), approved); err != nil {
-				http.Error(w, err.Error(), http.StatusBadGateway)
-				return
+			// A failed answer is shown on the panel (not swallowed as an HTTP error
+			// htmx would not swap) until dismissed or reconciled (G-0015 R2).
+			if err := s.ctl.Respond(r.Context(), api.ApprovalID(id), approved, r.FormValue("choice")); err != nil {
+				s.setFailure(api.ApprovalID(id), "answer failed: "+err.Error())
+			} else {
+				s.setFailure("", "")
 			}
 			approvals = s.focusedApprovals(r.Context())
 		}
 		// Whether answered or ignored (stale/foreign id), return the fresh panel so
 		// the UI reflects the true pending set.
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = templates.ApprovalsPanel(approvals).Render(r.Context(), w)
+		s.renderApprovals(w, r, approvals)
 	}
 }
 

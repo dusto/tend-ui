@@ -83,14 +83,15 @@ func (c *Controller) Approvals(ctx context.Context, sessionID api.SessionID) ([]
 	return res.Approvals, nil
 }
 
-// Respond resolves a pending approval (approve or deny).
-func (c *Controller) Respond(ctx context.Context, id api.ApprovalID, approved bool) error {
+// Respond resolves a pending approval (approve or deny). choice is one of the
+// approval's offered display choices, or "" for the plain once answer.
+func (c *Controller) Respond(ctx context.Context, id api.ApprovalID, approved bool, choice string) error {
 	conn, err := c.ensure(ctx)
 	if err != nil {
 		return err
 	}
 	return conn.Call(ctx, "approval.respond",
-		api.ApprovalRespondParams{ApprovalID: id, Approved: approved}, &api.ApprovalRespondResult{})
+		api.ApprovalRespondParams{ApprovalID: id, Approved: approved, Choice: choice}, &api.ApprovalRespondResult{})
 }
 
 // Prompt runs a prompt turn on a session. agent.prompt blocks until the turn

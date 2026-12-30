@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -51,6 +52,8 @@ type fakeCmd struct {
 	approvals     []api.ApprovalSummary
 	approvalsSess []api.SessionID // session ids passed to Approvals, in order
 	responded     map[api.ApprovalID]bool
+	choices       map[api.ApprovalID]string
+	respondErr    error
 	promptedTo    api.SessionID
 	promptText    string
 	cancelled     api.SessionID
@@ -61,12 +64,14 @@ func (f *fakeCmd) Approvals(_ context.Context, s api.SessionID) ([]api.ApprovalS
 	f.approvalsSess = append(f.approvalsSess, s)
 	return f.approvals, nil
 }
-func (f *fakeCmd) Respond(_ context.Context, id api.ApprovalID, approved bool) error {
+func (f *fakeCmd) Respond(_ context.Context, id api.ApprovalID, approved bool, choice string) error {
 	if f.responded == nil {
 		f.responded = map[api.ApprovalID]bool{}
+		f.choices = map[api.ApprovalID]string{}
 	}
 	f.responded[id] = approved
-	return nil
+	f.choices[id] = choice
+	return f.respondErr
 }
 func (f *fakeCmd) Prompt(_ context.Context, s api.SessionID, text string) error {
 	f.promptedTo, f.promptText = s, text
@@ -234,25 +239,67 @@ func TestStatusReflectsConnectionState(t *testing.T) {
 }
 
 func TestApprovalsRenderWithDiffAndActions(t *testing.T) {
-	detail, _ := json.Marshal(api.ApprovalDetail{
-		Kind: "file_edit",
-		FileEdit: &api.FileEditApproval{Targets: []api.FileEditTarget{{
-			URI: "file:///repo/a.go", Diff: "@@ -1 +1 @@\n-old\n+new",
-		}}},
-	})
-	ctl := &fakeCmd{approvals: []api.ApprovalSummary{
-		{ApprovalID: "ap-1", SessionID: "ses-1", Kind: "file_edit", Detail: detail},
-	}}
+	ctl := &fakeCmd{approvals: []api.ApprovalSummary{{
+		ApprovalID: "ap-1", SessionID: "ses-1", Kind: "file_edit",
+		Display: api.ApprovalDisplay{
+			Title: "Edit a.go",
+			Diff:  "@@ -1 +1 @@\n-old\n+new",
+			Choices: []api.ApprovalChoice{
+				{Kind: api.ChoiceAllowOnce, Label: "Approve"},
+				{Kind: api.ChoiceAllowAlways, Label: "Always allow"},
+				{Kind: api.ChoiceRejectOnce, Label: "Deny"},
+			},
+		},
+		Detail: json.RawMessage(`{"kind":"file_edit","file_edit":{"change_set_id":"secret-cs"}}`),
+	}}}
 	s := newTestServerWith(t, &fakeLister{}, &fakeSurface{current: "ses-1"}, ctl)
 
 	status, body := get(t, s.Base()+"approvals")
 	if status != http.StatusOK {
 		t.Fatalf("approvals status = %d", status)
 	}
-	for _, want := range []string{"Apply file edit?", "+new", "-old", `hx-post="approve"`, "ap-1"} {
+	for _, want := range []string{"Edit a.go", "+new", "-old", `hx-post="approve"`, `hx-post="deny"`, "ap-1", `class="btn approve always"`, "Always allow"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("approvals missing %q: %s", want, body)
 		}
+	}
+	// Only display is rendered, never detail (G-0013 R2).
+	if strings.Contains(body, "secret-cs") {
+		t.Errorf("approvals rendered detail: %s", body)
+	}
+}
+
+func TestRespondForwardsChoice(t *testing.T) {
+	ctl := &fakeCmd{approvals: []api.ApprovalSummary{{ApprovalID: "ap-9", SessionID: "ses-1"}}}
+	s := newTestServerWith(t, &fakeLister{}, &fakeSurface{current: "ses-1"}, ctl)
+	postForm(t, s.Base()+"approve", "approval_id=ap-9&choice=allow_always")
+	if !ctl.responded["ap-9"] || ctl.choices["ap-9"] != api.ChoiceAllowAlways {
+		t.Errorf("responded=%+v choices=%+v", ctl.responded, ctl.choices)
+	}
+}
+
+// A failed answer is shown on the panel and survives polling until dismissed
+// or until the approval is no longer pending (G-0015 R2).
+func TestRespondFailureStaysVisible(t *testing.T) {
+	ctl := &fakeCmd{
+		approvals:  []api.ApprovalSummary{{ApprovalID: "ap-9", SessionID: "ses-1", Display: api.ApprovalDisplay{Title: "Run: ls"}}},
+		respondErr: errors.New("approvals: unknown or already-resolved approval"),
+	}
+	s := newTestServerWith(t, &fakeLister{}, &fakeSurface{current: "ses-1"}, ctl)
+	if status := postForm(t, s.Base()+"approve", "approval_id=ap-9"); status != http.StatusOK {
+		t.Fatalf("a failed answer should still render the panel (status %d)", status)
+	}
+	if _, poll := get(t, s.Base()+"approvals"); !strings.Contains(poll, "answer failed") {
+		t.Errorf("failure lost on poll: %s", poll)
+	}
+	if _, dismissed := get(t, s.Base()+"approvals?dismiss=1"); strings.Contains(dismissed, "answer failed") {
+		t.Errorf("dismiss did not clear the failure: %s", dismissed)
+	}
+
+	postForm(t, s.Base()+"approve", "approval_id=ap-9")
+	ctl.approvals = nil // resolved elsewhere
+	if _, poll := get(t, s.Base()+"approvals"); strings.Contains(poll, "answer failed") {
+		t.Errorf("failure should clear once the approval is gone: %s", poll)
 	}
 }
 

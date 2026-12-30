@@ -23,7 +23,11 @@ that adapts daemon JSON-RPC to HTML.
 - **Live session timeline & activity feed:** Connects to `tendd` over `tend.sock` for
   the launch directory, auto-reconnecting if the daemon starts or restarts later.
 - **Approvals & controls:** Review and approve/deny pending workspace approvals and
-  follow active sessions alongside `tend.nvim`.
+  follow active sessions alongside `tend.nvim`. Each approval card shows the same
+  daemon-built summary as every other client: title, session, the agent's last
+  message, risks, and the command or diff. When the agent offers them, the card also
+  has "always allow" / "always deny" buttons (dashed outline); the agent keeps that
+  standing rule. A failed answer stays on the card until dismissed.
 - **Inline artifacts & preview sandbox:** Renders written-file artifacts inline and
   previews rich HTML/SVG artifacts inside a separate loopback origin (`sandbox="allow-scripts"`,
   strict CSP, in-memory capped at 256) with no path back to the shell, filesystem, or

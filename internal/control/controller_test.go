@@ -61,12 +61,12 @@ func TestApprovalsAndRespond(t *testing.T) {
 		t.Fatalf("Approvals = %+v", got)
 	}
 
-	if err := c.Respond(ctx(t), "ap-1", true); err != nil {
+	if err := c.Respond(ctx(t), "ap-1", true, api.ChoiceAllowAlways); err != nil {
 		t.Fatalf("Respond: %v", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !gotResp || respond.ApprovalID != "ap-1" || !respond.Approved {
+	if !gotResp || respond.ApprovalID != "ap-1" || !respond.Approved || respond.Choice != api.ChoiceAllowAlways {
 		t.Errorf("respond = %+v (got=%v)", respond, gotResp)
 	}
 }

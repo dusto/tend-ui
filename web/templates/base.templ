@@ -48,7 +48,7 @@ templ Shell(tokenBase string, sessions []api.SessionInfo, currentID api.SessionI
 			</aside>
 			<main class="body">
 				@SessionHeader(header.Session, header.Usage, header.Found)
-				@ApprovalsPanel(approvals)
+				@ApprovalsPanel(approvals, "")
 				<div class="timeline-pane" x-data="{ filter: 'all' }" :class="'filter-' + filter">
 					<div class="tl-filter">
 						<button type="button" :class="{ on: filter === 'all' }" @click="filter = 'all'">All</button>
@@ -100,6 +100,9 @@ templ EventLine(ev api.Event) {
 	<div class="ev">
 		<span class="ev-time mono">{ evTime(ev) }</span>
 		<span class="ev-type">{ ev.Type }</span>
+		if evSummary(ev) != "" {
+			<span class="ev-summary">{ evSummary(ev) }</span>
+		}
 		if evRoot(ev) != "" {
 			<span class="ev-wt mono">{ evRoot(ev) }</span>
 		}
